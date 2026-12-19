@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+
+# raw dataset contains offensive tweets; users download it themselves
+data/labeled_data.csv
+data/labeled_data.p
+
+# keep the trained model so the app can run without retraining
+!models/model.joblib

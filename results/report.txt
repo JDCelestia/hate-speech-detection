@@ -1,0 +1,45 @@
+Class counts:
+ label
+offensive    19189
+neutral       4162
+hateful       1430
+Name: count, dtype: int64 
+
+============================================================
+Logistic Regression | macro-F1 = 0.743
+              precision    recall  f1-score   support
+
+     hateful      0.365     0.598     0.454       286
+     neutral      0.791     0.929     0.855       833
+   offensive      0.964     0.882     0.921      3838
+
+    accuracy                          0.874      4957
+   macro avg      0.707     0.803     0.743      4957
+weighted avg      0.901     0.874     0.883      4957
+
+Confusion matrix (rows = true, cols = predicted):
+['hateful' 'neutral' 'offensive']
+[[ 171   28   87]
+ [  20  774   39]
+ [ 277  176 3385]] 
+
+============================================================
+Neural Network | macro-F1 = 0.676
+              precision    recall  f1-score   support
+
+     hateful      0.318     0.311     0.314       286
+     neutral      0.785     0.801     0.793       833
+   offensive      0.921     0.918     0.920      3838
+
+    accuracy                          0.863      4957
+   macro avg      0.674     0.677     0.676      4957
+weighted avg      0.863     0.863     0.863      4957
+
+Confusion matrix (rows = true, cols = predicted):
+['hateful' 'neutral' 'offensive']
+[[  89   33  164]
+ [  27  667  139]
+ [ 164  150 3524]] 
+
+Best model on macro-F1: Logistic Regression
+Saved /home/jayu/hate-speech-detection/models/model.joblib
