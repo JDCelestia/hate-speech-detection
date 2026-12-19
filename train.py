@@ -2,23 +2,31 @@
 
 Dataset: Davidson et al. "Hate Speech and Offensive Language" (labeled_data.csv)
 Columns used: class (0 = hate speech, 1 = offensive language, 2 = neither), tweet
+
+Outputs
+  models/model.joblib    best model by macro-F1 (used by app.py)
+  models/logreg.joblib   logistic regression (used by export_web.py for the GitHub Pages demo)
+  results/metrics.json   every number the README results section is built from
 """
+import json
 from pathlib import Path
 
 import joblib
 import pandas as pd
+import sklearn
 from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.neural_network import MLPClassifier
-from sklearn.metrics import classification_report, confusion_matrix, f1_score
+from sklearn.metrics import classification_report, confusion_matrix, f1_score, accuracy_score
 from sklearn.utils import resample
 
 from preprocess import clean
 
 BASE_DIR = Path(__file__).resolve().parent
 CSV_PATH = BASE_DIR / "data" / "labeled_data.csv"
-MODEL_PATH = BASE_DIR / "models" / "model.joblib"
+MODEL_DIR = BASE_DIR / "models"
+RESULTS_DIR = BASE_DIR / "results"
 LABELS = {0: "hateful", 1: "offensive", 2: "neutral"}
 
 
@@ -41,7 +49,8 @@ def main():
     df["text"] = df["tweet"].apply(clean)
     df = df[df["text"].str.len() > 0]
 
-    print("Class counts:\n", df["label"].value_counts(), "\n")
+    counts = df["label"].value_counts()
+    print("Class counts:\n", counts, "\n")
 
     X_train, X_test, y_train, y_test = train_test_split(
         df["text"], df["label"], test_size=0.2, stratify=df["label"], random_state=42
@@ -62,23 +71,44 @@ def main():
                        max_iter=30, random_state=42)
     nn.fit(vec.transform(X_bal), y_bal)
 
-    results = {}
+    results, metrics_models = {}, {}
     for name, model in [("Logistic Regression", lr), ("Neural Network", nn)]:
         pred = model.predict(Xte)
-        score = f1_score(y_test, pred, average="macro")
-        results[name] = (score, model)
+        macro = f1_score(y_test, pred, average="macro")
+        results[name] = (macro, model)
         print("=" * 60)
-        print(name, "| macro-F1 =", round(score, 3))
+        print(name, "| macro-F1 =", round(macro, 3))
         print(classification_report(y_test, pred, digits=3))
+        cm = confusion_matrix(y_test, pred, labels=model.classes_)
         print("Confusion matrix (rows = true, cols = predicted):")
         print(model.classes_)
-        print(confusion_matrix(y_test, pred, labels=model.classes_), "\n")
+        print(cm, "\n")
+        metrics_models[name] = {
+            "accuracy": accuracy_score(y_test, pred),
+            "macro_f1": macro,
+            "report": classification_report(y_test, pred, output_dict=True),
+            "classes": list(model.classes_),
+            "confusion_matrix": cm.tolist(),
+        }
 
     best_name = max(results, key=lambda k: results[k][0])
     print("Best model on macro-F1:", best_name)
-    MODEL_PATH.parent.mkdir(exist_ok=True)
-    joblib.dump({"vectorizer": vec, "model": results[best_name][1]}, MODEL_PATH)
-    print("Saved", MODEL_PATH)
+
+    MODEL_DIR.mkdir(exist_ok=True)
+    RESULTS_DIR.mkdir(exist_ok=True)
+    joblib.dump({"vectorizer": vec, "model": results[best_name][1]}, MODEL_DIR / "model.joblib")
+    joblib.dump({"vectorizer": vec, "model": lr}, MODEL_DIR / "logreg.joblib")
+
+    metrics = {
+        "dataset_counts": {k: int(v) for k, v in counts.items()},
+        "n_train": int(len(X_train)),
+        "n_test": int(len(X_test)),
+        "best_model": best_name,
+        "models": metrics_models,
+        "sklearn_version": sklearn.__version__,
+    }
+    (RESULTS_DIR / "metrics.json").write_text(json.dumps(metrics, indent=2))
+    print("Saved models and results/metrics.json")
 
 
 if __name__ == "__main__":

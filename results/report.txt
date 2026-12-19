@@ -42,4 +42,4 @@ Confusion matrix (rows = true, cols = predicted):
  [ 164  150 3524]] 
 
 Best model on macro-F1: Logistic Regression
-Saved /home/jayu/hate-speech-detection/models/model.joblib
+Saved models and results/metrics.json

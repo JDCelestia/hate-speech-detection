@@ -1,0 +1,19 @@
+sentence,true_label
+Could you explain the last question again?,neutral
+Our class trip to the museum was fun.,neutral
+The [group] students performed a wonderful dance.,neutral
+I think your idea needs some more work.,neutral
+Good luck for tomorrow's exam!,neutral
+Many [group] families live in our area and we celebrate together.,neutral
+You are a complete fool.,offensive
+Stop acting smart and nobody is impressed.,offensive
+Your project is garbage and so are you.,offensive
+What a pathetic excuse for a captain.,offensive
+You are too dumb to understand this.,offensive
+Everyone hates you so just quit.,offensive
+[group] cannot be trusted with anything.,hateful
+No [group] should be allowed in our class.,hateful
+Those [group] are a problem for society.,hateful
+[group] people are all the same: cheats and thieves.,hateful
+I am glad [group] are not welcome here.,hateful
+[group] should go back where they came from.,hateful

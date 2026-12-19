@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hate Speech Detector</title>
+<style>
+  :root { --bg:#fafafa; --card:#fff; --text:#1f2328; --muted:#59636e; --line:#d1d9e0;
+          --accent:#e8590c; --bar:#f4a261; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0d1117; --card:#161b22; --text:#e6edf3; --muted:#9198a1; --line:#30363d;
+            --accent:#ff8a3d; --bar:#c2682a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:2rem 1rem 3rem; }
+  h1 { margin:0 0 .25rem; font-size:1.8rem; }
+  p.sub { color:var(--muted); margin:0 0 1.5rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem; margin-bottom:1rem; }
+  textarea { width:100%; min-height:110px; padding:.7rem; font:inherit; color:var(--text);
+             background:var(--bg); border:1px solid var(--line); border-radius:8px; resize:vertical; }
+  .row { display:flex; gap:.5rem; flex-wrap:wrap; margin-top:.75rem; }
+  button { font:inherit; padding:.55rem 1.1rem; border-radius:8px; border:1px solid var(--line);
+           background:var(--card); color:var(--text); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .bar { display:grid; grid-template-columns:90px 1fr 56px; gap:.6rem; align-items:center; margin:.4rem 0; }
+  .track { background:var(--bg); border-radius:6px; height:14px; overflow:hidden; border:1px solid var(--line); }
+  .fill { height:100%; background:var(--bar); width:0; transition:width .25s; }
+  .verdict { font-weight:600; margin-top:.75rem; }
+  .small { color:var(--muted); font-size:.9rem; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hate Speech Detector</h1>
+  <p class="sub">Classifies text as <b>hateful</b>, <b>offensive</b> or <b>neutral</b>. A student prototype
+    (CBSE Class XII AI). It flags text for <b>human review</b> and can make mistakes.</p>
+
+  <div class="card">
+    <label for="msg"><b>Type a message</b></label>
+    <textarea id="msg" placeholder="Type a sentence to check..."></textarea>
+    <div class="row">
+      <button class="primary" id="go" disabled>Check</button>
+      <button id="ex1">Example: friendly</button>
+      <button id="ex2">Example: insulting</button>
+    </div>
+  </div>
+
+  <div class="card" id="out" hidden>
+    <div id="bars"></div>
+    <div class="verdict" id="verdict"></div>
+  </div>
+
+  <p class="small" id="status">Loading model...</p>
+  <p class="small">Your text never leaves your browser: the model runs locally on this page.
+    This web demo uses the logistic regression model. Trained on the Davidson et al. (2017) tweet dataset,
+    so it can misjudge sarcasm, context and some dialects. Never use it to punish or silence anyone automatically.
+    <a href="https://github.com/JDCelestia/hate-speech-detection">Source code and results on GitHub</a>.</p>
+</main>
+
+<script>
+const CUTOFF = 0.55;   // keep in sync with app.py
+let MODEL = null;
+
+// Mirrors preprocess.py
+function unescapeHtml(s) {
+  const named = { amp:"&", lt:"<", gt:">", quot:'"', apos:"'", nbsp:"\u00a0" };
+  return s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
+    if (e[0] === "#") {
+      const code = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
+    }
+    return named[e.toLowerCase()] ?? m;
+  });
+}
+function clean(text) {
+  text = unescapeHtml(String(text)).toLowerCase();
+  text = text.replace(/http\S+|www\.\S+/g, " ");
+  text = text.replace(/@[\p{L}\p{N}_]+/gu, " ");
+  text = text.replace(/\brt\b/g, " ");
+  text = text.replace(/[^a-z\s]/g, " ");
+  return text.replace(/\s+/g, " ").trim();
+}
+
+// Mirrors TfidfVectorizer(ngram_range=(1,2), sublinear_tf=True) + LogisticRegression
+function predict(raw) {
+  const cleaned = clean(raw);
+  const tokens = cleaned.split(" ").filter(t => t.length >= 2);
+  const grams = tokens.slice();
+  for (let i = 0; i < tokens.length - 1; i++) grams.push(tokens[i] + " " + tokens[i + 1]);
+
+  const tf = new Map();
+  for (const g of grams) if (Object.prototype.hasOwnProperty.call(MODEL.terms, g)) tf.set(g, (tf.get(g) || 0) + 1);
+
+  const k = MODEL.classes.length;
+  const scores = MODEL.intercept.slice();
+  let norm = 0;
+  const weighted = [];
+  for (const [term, count] of tf) {
+    const [idf] = MODEL.terms[term];
+    const w = (1 + Math.log(count)) * idf;
+    weighted.push([term, w]);
+    norm += w * w;
+  }
+  norm = Math.sqrt(norm);
+  if (norm > 0) {
+    for (const [term, w] of weighted) {
+      const row = MODEL.terms[term];
+      for (let c = 0; c < k; c++) scores[c] += (w / norm) * row[c + 1];
+    }
+  }
+  const mx = Math.max(...scores);
+  const exps = scores.map(s => Math.exp(s - mx));
+  const sum = exps.reduce((a, b) => a + b, 0);
+  return { cleaned, probs: exps.map(e => e / sum) };
+}
+
+function show(text) {
+  const { cleaned, probs } = predict(text);
+  const out = document.getElementById("out");
+  const bars = document.getElementById("bars");
+  const verdict = document.getElementById("verdict");
+  out.hidden = false;
+  bars.replaceChildren();
+  if (!cleaned) { verdict.textContent = "Please type a sentence."; return; }
+
+  MODEL.classes
+    .map((c, i) => [c, probs[i]])
+    .sort((a, b) => b[1] - a[1])
+    .forEach(([c, p]) => {
+      const row = document.createElement("div"); row.className = "bar";
+      const name = document.createElement("span"); name.textContent = c;
+      const track = document.createElement("div"); track.className = "track";
+      const fill = document.createElement("div"); fill.className = "fill";
+      track.appendChild(fill);
+      const val = document.createElement("span"); val.textContent = (p * 100).toFixed(0) + "%";
+      row.append(name, track, val); bars.appendChild(row);
+      requestAnimationFrame(() => { fill.style.width = (p * 100) + "%"; });
+    });
+
+  const top = probs.indexOf(Math.max(...probs));
+  const label = MODEL.classes[top];
+  let msg;
+  if (probs[top] < CUTOFF) msg = "Not sure - send this to a human moderator for review.";
+  else if (label === "hateful") msg = "Flagged: possible hate speech. A moderator should review this.";
+  else if (label === "offensive") msg = "Warning: this may be hurtful or insulting.";
+  else msg = "No issue found.";
+  verdict.textContent = msg;
+}
+
+const msg = document.getElementById("msg");
+const go = document.getElementById("go");
+go.addEventListener("click", () => show(msg.value));
+document.getElementById("ex1").addEventListener("click", () => { msg.value = "Great presentation today, well done."; show(msg.value); });
+document.getElementById("ex2").addEventListener("click", () => { msg.value = "You are such an idiot."; show(msg.value); });
+
+fetch("model.json")
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(m => { MODEL = m; go.disabled = false; document.getElementById("status").textContent = "Model loaded."; })
+  .catch(() => { document.getElementById("status").textContent =
+    "Could not load model.json. If you opened this file directly, serve it with: python3 -m http.server --directory docs"; });
+</script>
+</body>
+</html>
